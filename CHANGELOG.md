@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-27
+
+### Fixed
+- The terminal table no longer cuts off the location (`file:line`) in narrow terminals; long
+  names wrap instead, and terminals too narrow for the table get two lines per suspect.
+- The `diff` column only appears when a shown suspect actually changed.
+
 ## [1.0.0] - 2026-12-27
 
 ### Added
@@ -74,6 +81,7 @@ All notable changes to this project are documented here. The format follows
 - Handling for no failures, all-failing suites, few passing tests and collection errors.
 - `pytest-suspect run` command.
 
+[1.0.1]: https://github.com/Subzero-005/pytest-suspect/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Subzero-005/pytest-suspect/releases/tag/v1.0.0
 [0.4.0]: https://github.com/Subzero-005/pytest-suspect/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Subzero-005/pytest-suspect/releases/tag/v0.3.0

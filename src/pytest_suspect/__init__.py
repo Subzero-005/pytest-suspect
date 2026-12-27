@@ -12,7 +12,7 @@ Stable public API (semantic versioning applies to these names)::
 
 from __future__ import annotations
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 from .analysis import Analysis, Confidence, RunData, analyze, load_run, save_run
 from .config import Settings
