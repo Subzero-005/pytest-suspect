@@ -50,6 +50,10 @@ an issue or pull request with your `results.json`.
 |---|---:|---:|---:|
 | 1,040 tests (Python 3.9, macOS) | 0.42 s | 0.73 s | 1.76x |
 | 3,280 tests (`--modules 80 --functions 40`) | 1.06 s | 2.03 s | 1.92x |
+| 1,040 tests (Python 3.12, GitHub ubuntu-latest runner) | 0.43 s | 0.90 s | 2.07x |
+
+On this worst case the target of under 2x is met on macOS but slightly missed on GitHub's Linux
+runners.
 
 This is close to the worst case: each test is tiny and all of its time is spent in traced project
 code. Suites whose tests spend time in I/O, fixtures or third-party code see a lower ratio. The

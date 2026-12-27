@@ -143,8 +143,9 @@ On the bundled sample projects (one planted bug each), the planted bug's rank at
 | **top-1** | 5/6 | 2/6 | 6/6 |
 | **top-3** | 6/6 | 6/6 | 6/6 |
 
-On a generated project with 1,040 very short tests, the plugin adds about 1.8x to the test run (the
-target is under 2x); suites whose tests do more work see relatively less overhead. CI re-runs both
+On a generated worst-case project (1,040 tiny tests, all time spent in traced code) a run with the
+plugin takes 1.8x as long on macOS and 2.1x on GitHub's Linux runners, against a target of under
+2x. Suites whose tests do more work (I/O, fixtures, libraries) see a lower ratio. CI re-runs both
 measurements on every push. See [docs/benchmarks.md](docs/benchmarks.md), including the BugsInPy
 harness for real-world bugs.
 
