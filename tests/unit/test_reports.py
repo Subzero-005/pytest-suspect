@@ -107,6 +107,34 @@ def test_terminal_rich() -> None:
     assert "\x1b[" in text
 
 
+def test_rich_table_never_cuts_the_location() -> None:
+    import re
+
+    for width, color in [(w, c) for w in (40, 50, 60, 80, 120) for c in (True, False)]:
+        out = Lines()
+        render_terminal(out, make(), color=color, width=width)
+        text = re.sub(r"\x1b\[[0-9;]*m", "", "\n".join(out.lines))
+        assert "src/pkg/mod.py:7" in text, text
+        assert "src/pkg/mod.py:2" in text, text
+        assert "…" not in text, text
+
+
+def test_narrow_terminal_uses_two_lines_per_suspect() -> None:
+    out = Lines()
+    render_terminal(out, make(), width=40)
+    assert out.lines[1].startswith("#1  0.910  pkg.mod.bad")
+    assert out.lines[2] == "    src/pkg/mod.py:7 · 2/2 failing · changed"
+
+
+def test_diff_column_only_when_something_changed() -> None:
+    analysis = make()
+    for unit in analysis.units:
+        unit.changed = False
+    out = Lines()
+    render_terminal(out, analysis)
+    assert "diff" not in out.lines[1]
+
+
 def test_print_writer() -> None:
     stream = io.StringIO()
     writer = PrintWriter(width=40, stream=stream)

@@ -86,14 +86,44 @@ def _plain_table(writer: Writer, units: list[RankedUnit], show_diff: bool) -> No
         writer.write_line(fmt(row))
 
 
+def _table_width(units: list[RankedUnit], show_diff: bool) -> int:
+    """Characters one row of the table needs (columns plus two-space gaps)."""
+    headers = _headers(show_diff)
+    rows = [headers, *_rows(units, show_diff)]
+    widths = [max(len(r[i]) for r in rows) for i in range(len(headers))]
+    return sum(widths) + 2 * (len(widths) - 1)
+
+
+def _stacked(writer: Writer, units: list[RankedUnit], color: bool) -> None:
+    """Two lines per suspect, for terminals too narrow for the table."""
+    for unit in units:
+        details = f"{unit.path}:{unit.line} · {unit.failing_count}/{unit.total_failed} failing"
+        if unit.changed:
+            details += " · changed"
+        writer.write_line(
+            f"#{unit.rank}  {unit.score:.3f}  {unit.name}",
+            bold=color and unit.rank == 1,
+            red=color and unit.score >= 0.8,
+        )
+        writer.write_line(f"    {details}")
+
+
 def _rich_table(writer: Writer, units: list[RankedUnit], show_diff: bool, width: int) -> None:
     from rich.console import Console
     from rich.table import Table
 
+    rows = _rows(units, show_diff)
     table = Table(box=None, pad_edge=False, header_style="bold")
     for i, header in enumerate(_headers(show_diff)):
-        table.add_column(header, justify="right" if i in (0, 1, 4) else "left")
-    for unit, row in zip(units, _rows(units, show_diff)):
+        if header == "location":
+            # Never shorten the location: the line number is the most useful part.
+            widest = max(len(r[i]) for r in rows) if rows else len(header)
+            table.add_column(header, no_wrap=True, min_width=widest)
+        elif header == "suspect":
+            table.add_column(header, overflow="fold")  # wrap long names, don't cut them
+        else:
+            table.add_column(header, justify="right" if i in (0, 1, 4) else "left", no_wrap=True)
+    for unit, row in zip(units, rows):
         style = "bold red" if unit.score >= 0.8 else "yellow" if unit.score >= 0.5 else "default"
         cells = list(row)
         cells[1] = f"[{style}]{cells[1]}[/]"
@@ -125,8 +155,11 @@ def render_terminal(
         return
 
     units = analysis.units[: settings.top]
-    show_diff = analysis.diff_base is not None
-    if color and _rich_available():
+    # Only spend a column on "changed" when at least one shown suspect changed.
+    show_diff = analysis.diff_base is not None and any(u.changed for u in units)
+    if _table_width(units, show_diff) > width:
+        _stacked(writer, units, color)
+    elif color and _rich_available():
         _rich_table(writer, units, show_diff, width)
     else:
         _plain_table(writer, units, show_diff)
