@@ -1,0 +1,111 @@
+name: pytest-suspect
+description: Run pytest with fault localization and comment the likely bug locations on the pull request.
+author: Adhiraj Madan
+branding:
+  icon: search
+  color: orange
+
+inputs:
+  pytest-args:
+    description: Extra arguments passed to pytest.
+    required: false
+    default: ""
+  top:
+    description: Number of suspects to report.
+    required: false
+    default: "5"
+  install:
+    description: Install pytest-suspect from PyPI before running (set to "false" if it is in your requirements).
+    required: false
+    default: "true"
+  version:
+    description: pytest-suspect version specifier used when install is true, e.g. "==1.0.0".
+    required: false
+    default: ""
+  comment:
+    description: Post (or update) a pull-request comment with the suspects.
+    required: false
+    default: "true"
+  sarif:
+    description: Upload a SARIF report to GitHub code scanning (needs security-events write permission).
+    required: false
+    default: "false"
+  working-directory:
+    description: Directory to run pytest in.
+    required: false
+    default: "."
+  github-token:
+    description: Token used to comment on the pull request.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  exit-code:
+    description: pytest's exit code.
+    value: ${{ steps.run.outputs.exit-code }}
+  markdown-path:
+    description: Path of the Markdown report.
+    value: ${{ steps.run.outputs.markdown }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install pytest-suspect
+      if: inputs.install == 'true'
+      shell: bash
+      run: python -m pip install "pytest-suspect${{ inputs.version }}"
+
+    - name: Run tests with pytest-suspect
+      id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PYTEST_ARGS: ${{ inputs.pytest-args }}
+        SUSPECT_TOP: ${{ inputs.top }}
+      run: |
+        set +e
+        out="$RUNNER_TEMP/pytest-suspect"
+        mkdir -p "$out"
+        # shellcheck disable=SC2086
+        python -m pytest --suspect --suspect-top "$SUSPECT_TOP" \
+          --suspect-md "$out/suspect.md" --suspect-sarif "$out/suspect.sarif" \
+          --suspect-json "$out/suspect.json" $PYTEST_ARGS
+        code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        echo "markdown=$out/suspect.md" >> "$GITHUB_OUTPUT"
+        echo "sarif=$out/suspect.sarif" >> "$GITHUB_OUTPUT"
+        if [ -f "$out/suspect.md" ]; then cat "$out/suspect.md" >> "$GITHUB_STEP_SUMMARY"; fi
+        exit 0
+
+    - name: Comment suspects on the pull request
+      if: inputs.comment == 'true' && github.event_name == 'pull_request' && steps.run.outputs.exit-code != '0'
+      uses: actions/github-script@v7
+      env:
+        REPORT: ${{ steps.run.outputs.markdown }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const fs = require('fs');
+          if (!fs.existsSync(process.env.REPORT)) { core.info('no report written'); return; }
+          const body = fs.readFileSync(process.env.REPORT, 'utf8');
+          const marker = '<!-- pytest-suspect -->';
+          const { owner, repo } = context.repo;
+          const issue_number = context.issue.number;
+          const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+          const previous = comments.find(c => c.body && c.body.includes(marker));
+          if (previous) {
+            await github.rest.issues.updateComment({ owner, repo, comment_id: previous.id, body });
+          } else {
+            await github.rest.issues.createComment({ owner, repo, issue_number, body });
+          }
+
+    - name: Upload SARIF
+      if: inputs.sarif == 'true' && steps.run.outputs.exit-code != '0'
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ steps.run.outputs.sarif }}
+        category: pytest-suspect
+
+    - name: Propagate pytest's exit code
+      shell: bash
+      run: exit ${{ steps.run.outputs.exit-code }}

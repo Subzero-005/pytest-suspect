@@ -1,0 +1,25 @@
+# Copy to .github/workflows/suspect.yml in your project.
+name: tests
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write      # to comment the suspects
+  security-events: write    # only needed with sarif: "true"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0    # full history so changed code can be boosted
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[test]"
+      - uses: Subzero-005/pytest-suspect@v1
+        with:
+          pytest-args: "-q"
+          sarif: "true"

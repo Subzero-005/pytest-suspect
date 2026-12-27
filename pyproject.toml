@@ -1,0 +1,87 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pytest-suspect"
+dynamic = ["version"]
+description = "When your pytest suite fails, rank the functions most likely to contain the bug (spectrum-based fault localization)."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [{ name = "Adhiraj Madan" }]
+keywords = ["pytest", "fault-localization", "debugging", "sbfl", "ochiai", "testing"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Framework :: Pytest",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Debuggers",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
+    "Typing :: Typed",
+]
+dependencies = [
+    "pytest>=7.0",
+    "coverage>=7.0",
+    "tomli>=1.1; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+rich = ["rich>=12"]
+dev = [
+    "rich>=12",
+    "pytest-xdist>=3",
+    "ruff>=0.6",
+    "mypy>=1.10",
+]
+
+[project.entry-points.pytest11]
+suspect = "pytest_suspect.plugin"
+
+[project.scripts]
+pytest-suspect = "pytest_suspect.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Subzero-005/pytest-suspect"
+Documentation = "https://github.com/Subzero-005/pytest-suspect/tree/main/docs"
+Issues = "https://github.com/Subzero-005/pytest-suspect/issues"
+Changelog = "https://github.com/Subzero-005/pytest-suspect/blob/main/CHANGELOG.md"
+
+[tool.hatch.version]
+path = "src/pytest_suspect/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pytest_suspect"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/", "tests/", "docs/", "README.md", "CHANGELOG.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+xfail_strict = true
+
+[tool.ruff]
+target-version = "py39"
+line-length = 100
+src = ["src", "tests"]
+extend-exclude = ["tests/fixtures/projects"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "PT", "C4"]
+ignore = ["UP007", "UP045"]
+
+[tool.mypy]
+python_version = "3.9"
+strict = true
+files = ["src"]
+warn_unreachable = true
