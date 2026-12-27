@@ -165,6 +165,13 @@ for unit in result.units[:5]:
 
 See [docs/api.md](docs/api.md) for the stable API, custom formulas and the JSON schema.
 
+## Mixed-language repositories
+
+For repositories with JavaScript, TypeScript or Java next to Python, see
+[testweave](https://github.com/Subzero-005/testweave). It runs every project's tests
+with one command and one report, and `testweave test --localize` runs pytest-suspect
+on the Python projects.
+
 ## Contributing
 
 Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). In short:
