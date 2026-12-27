@@ -119,7 +119,7 @@ See [docs/github-action.md](docs/github-action.md) and [examples/suspect-pr.yml]
 - **Flaky tests:** use `--suspect-rerun N`. Reruns never change the reported results.
 - **Code no test ran** is never ranked; the count of such lines is reported.
 - **Internal errors** print one warning line; your run, results and exit code are untouched.
-- **pytest-cov / `coverage run`:** pytest-suspect needs its own measurement, so it disables itself (with a message) when another coverage tool is active.
+- **pytest-cov / `coverage run`:** works alongside them. pytest-suspect tags tests on the running measurement instead of starting its own, so your coverage reports, `--cov-fail-under` and exit code are unchanged. (On Python 3.14+, run `coverage run` with `COVERAGE_CORE=ctrace`; pytest-cov is handled automatically.)
 
 ## Limits
 
@@ -127,27 +127,29 @@ See [docs/github-action.md](docs/github-action.md) and [examples/suspect-pr.yml]
 - It needs at least one failing test, and it gets sharper with more passing tests that run nearby code.
 - Bugs of omission (missing code) show up as the code around the gap, not the gap itself.
 - If every test runs the buggy line, no spectrum method can single it out. Try `--suspect-level line` or `--suspect-per-test`.
+- Code that only runs at import time (module-level setup, registries built on import) runs before any test, so a bug there can't be tied to the tests it breaks.
 
 ## Accuracy and overhead
 
-On the bundled sample projects (one planted bug each), the planted bug's rank at function level:
+**Real projects.** `scripts/mutate.py` plants one realistic bug at a time in a real project
+(operator swaps, off-by-one constants, flipped or dropped conditions) and checks where
+pytest-suspect ranks the bugged function. Over 90 detected bugs in
+[toolz](https://github.com/pytoolz/toolz), [python-semver](https://github.com/python-semver/python-semver)
+and [humanize](https://github.com/python-humanize/humanize):
 
-| project | ochiai | tarantula | dstar |
+| formula | top-1 | top-3 | top-5 |
 |---|---:|---:|---:|
-| helper_bug | 1 | 1 | 1 |
-| missing_condition | 1 | 2 | 1 |
-| off_by_one | 1 | 2 | 1 |
-| wrong_class_method | 1 | 1 | 1 |
-| wrong_operator | 1 | 2 | 1 |
-| wrong_operator_oneliner | 2 | 2 | 1 |
-| **top-1** | 5/6 | 2/6 | 6/6 |
-| **top-3** | 6/6 | 6/6 | 6/6 |
+| ochiai (default) | 77% | 97% | 98% |
+| dstar | 79% | 97% | 98% |
+| tarantula | 63% | 92% | 96% |
 
-On a generated worst-case project (1,040 tiny tests, all time spent in traced code) a run with the
-plugin takes 1.8x as long on macOS and 2.1x on GitHub's Linux runners, against a target of under
-2x. Suites whose tests do more work (I/O, fixtures, libraries) see a lower ratio. CI re-runs both
-measurements on every push. See [docs/benchmarks.md](docs/benchmarks.md), including the BugsInPy
-harness for real-world bugs.
+The two bugs never ranked were in code that runs only at import time (see Limits). Planted bugs
+are easier to find than many bugs that occur in the wild, so read these as an upper-end estimate.
+Per-project results and the sample-project table are in [docs/benchmarks.md](docs/benchmarks.md).
+
+**Overhead.** On a generated worst-case project (1,040 tiny tests, all time spent in traced code)
+a run with the plugin takes 1.8x as long on macOS and 2.1x on GitHub's Linux runners, against a
+target of under 2x. Suites whose tests do more work (I/O, fixtures, libraries) see a lower ratio.
 
 ## Python API
 

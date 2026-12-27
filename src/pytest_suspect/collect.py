@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import CodeType
-from typing import Any
+from typing import Any, Callable, Optional
 
 #: Context used while re-running failures for flakiness checks; never attributed.
 RERUN_CONTEXT = "pytest-suspect:rerun"
@@ -40,6 +40,23 @@ EXCLUDED_DIR_NAMES = frozenset(
         ".pytest-suspect",
     }
 )
+
+
+_PHASE_SUFFIXES = ("|setup", "|run", "|teardown")
+
+
+def test_id(context: str) -> Optional[str]:
+    """Test node id from a coverage context, or None for non-test contexts.
+
+    Accepts plain node ids (ours) and pytest-cov's ``--cov-context=test`` names
+    (``<nodeid>|setup``, ``|run``, ``|teardown``).
+    """
+    if not context or context == RERUN_CONTEXT:
+        return None
+    for suffix in _PHASE_SUFFIXES:
+        if context.endswith(suffix):
+            return context[: -len(suffix)]
+    return context
 
 
 def normalize_path(path: str) -> str:
@@ -180,6 +197,56 @@ def executable_lines(path: str) -> set[int]:
     return lines
 
 
+def export_data(data: Any, file_filter: FileFilter, base_dir: str) -> RawCoverage:
+    """Convert coverage.py ``CoverageData`` with per-test contexts into :class:`RawCoverage`."""
+    raw = RawCoverage()
+    for measured in data.measured_files():
+        path = measured if os.path.isabs(measured) else os.path.join(base_dir, measured)
+        if not file_filter(path):
+            continue
+        key = normalize_path(path)
+        lines: dict[int, set[str]] = {}
+        outside_tests: set[int] = set()  # e.g. def/import lines run at import time
+        for line, contexts in (data.contexts_by_lineno(measured) or {}).items():
+            tests = {t for t in map(test_id, contexts) if t}
+            if tests:
+                lines[line] = tests
+            else:
+                outside_tests.add(line)
+        if lines:
+            raw.hits.setdefault(key, {}).update(lines)
+        statements = executable_lines(path) or set(lines)
+        # Only lines nothing executed count as "never run".
+        raw.statements.setdefault(key, set()).update(statements - outside_tests)
+    return raw
+
+
+class SharedCollector:
+    """Tags tests on a coverage measurement someone else runs (pytest-cov, coverage run).
+
+    Coverage numbers are unaffected: dynamic contexts only add the test id to
+    the recorded data, the same thing ``pytest --cov-context=test`` does.
+    """
+
+    def __init__(self, source: Callable[[], Any]) -> None:
+        self._source = source
+        self.running = True
+
+    def switch(self, context: str) -> None:
+        import coverage
+
+        current = coverage.Coverage.current()
+        if current is not None:
+            current.switch_context(context)
+
+    def stop(self) -> None:
+        self.running = False
+
+    def data(self) -> Any:
+        """The (combined) ``CoverageData``, or None if the owner produced none."""
+        return self._source()
+
+
 class CoverageCollector:
     """Runs coverage.py and tags every executed line with the current test id."""
 
@@ -239,26 +306,7 @@ class CoverageCollector:
 
     def export(self) -> RawCoverage:
         """Coverage of project files, keyed by normalized path."""
-        data = self._cov.get_data()
-        raw = RawCoverage()
-        for measured in data.measured_files():
-            if not self.file_filter(measured):
-                continue
-            key = normalize_path(measured)
-            lines: dict[int, set[str]] = {}
-            outside_tests: set[int] = set()  # e.g. def/import lines run at import time
-            for line, contexts in (data.contexts_by_lineno(measured) or {}).items():
-                tests = {c for c in contexts if c and c != RERUN_CONTEXT}
-                if tests:
-                    lines[line] = tests
-                else:
-                    outside_tests.add(line)
-            if lines:
-                raw.hits[key] = lines
-            statements = executable_lines(measured) or set(lines)
-            # Only lines nothing executed count as "never run".
-            raw.statements[key] = set(statements) - outside_tests
-        return raw
+        return export_data(self._cov.get_data(), self.file_filter, os.getcwd())
 
 
 class OutcomeTracker:

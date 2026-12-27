@@ -18,6 +18,7 @@ ruff check . && ruff format --check .
 mypy                         # strict
 python scripts/accuracy.py   # planted-bug ranks per formula
 python scripts/overhead.py   # runtime overhead
+python scripts/mutate.py PROJECT --python PROJECT/.venv/bin/python   # real-project accuracy
 ```
 
 ## Layout

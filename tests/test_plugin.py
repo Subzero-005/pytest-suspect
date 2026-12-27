@@ -265,8 +265,8 @@ plugin.analyze = boom
     )
 
 
-def test_disabled_when_other_coverage_active(calc: pytest.Pytester) -> None:
-    result = calc.run(
+def _coverage_run(calc: pytest.Pytester) -> pytest.RunResult:
+    return calc.run(
         sys.executable,
         "-m",
         "coverage",
@@ -277,8 +277,80 @@ def test_disabled_when_other_coverage_active(calc: pytest.Pytester) -> None:
         "-p",
         "no:cacheprovider",
     )
+
+
+def test_shares_coverage_run(calc: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("COVERAGE_CORE", "ctrace")
+    result = _coverage_run(calc)
     assert result.ret == 1
-    result.stdout.fnmatch_lines(["pytest-suspect: disabled: another coverage measurement*"])
+    result.stdout.re_match_lines([r"^1\s+0\.707\s+calc\.sub\s+calc\.py:6"])
+    report = calc.run(sys.executable, "-m", "coverage", "report")
+    assert report.ret == 0  # the user's own coverage data is still written
+    report.stdout.fnmatch_lines(["*calc.py*"])
+
+
+def test_coverage_run_with_sysmon_is_explained(
+    calc: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if sys.version_info < (3, 12):
+        pytest.skip("sys.monitoring needs Python 3.12+")
+    import coverage
+
+    if coverage.version_info < (7, 9):
+        pytest.skip("this coverage.py version has no sysmon core")
+    monkeypatch.setenv("COVERAGE_CORE", "sysmon")
+    result = _coverage_run(calc)
+    assert result.ret == 1
+    result.stdout.fnmatch_lines(["pytest-suspect: disabled: *sys.monitoring*COVERAGE_CORE=ctrace*"])
+
+
+def test_pytest_cov_gets_a_context_core(calc: pytest.Pytester) -> None:
+    """With pytest-cov, --suspect picks a core that keeps contexts (needed on 3.14+)."""
+    pytest.importorskip("pytest_cov")
+    calc.makeconftest(
+        "import os\n\ndef pytest_sessionstart(session):\n"
+        "    print('CORE=' + os.environ.get('COVERAGE_CORE', ''))\n"
+    )
+    result = run(calc, "--suspect", "--cov=.", "-s")
+    result.stdout.fnmatch_lines(["CORE=*trace"])
+    result = run(calc, "--cov=.", "-s")
+    result.stdout.fnmatch_lines(["CORE="])
+
+
+def test_shares_pytest_cov(calc: pytest.Pytester) -> None:
+    pytest.importorskip("pytest_cov")
+    result = run(calc, "--suspect", "--cov=.", "--cov-report=term")
+    assert result.ret == 1
+    result.stdout.fnmatch_lines(["TOTAL*"])  # pytest-cov still reports
+    result.stdout.re_match_lines([r"^1\s+0\.707\s+calc\.sub\s+calc\.py:6"])
+    assert "disabled" not in result.stdout.str()
+
+
+def test_pytest_cov_test_contexts_are_understood(calc: pytest.Pytester) -> None:
+    pytest.importorskip("pytest_cov")
+    result = run(calc, "--suspect", "--cov=.", "--cov-context=test", "--suspect-json", "s.json")
+    assert result.ret == 1
+    data = read_json(calc)
+    assert data["suspects"][0]["name"] == "calc.sub"
+    assert data["suspects"][0]["failing_tests"] == ["test_calc.py::test_sub"]
+
+
+def test_pytest_cov_fail_under_exit_code_unchanged(calc: pytest.Pytester) -> None:
+    pytest.importorskip("pytest_cov")
+    args = ("--cov=.", "--cov-fail-under=100", "-k", "add")
+    plain = run(calc, *args)
+    with_suspect = run(calc, "--suspect", *args)
+    assert plain.ret == with_suspect.ret != 0
+
+
+def test_pytest_cov_with_xdist(calc: pytest.Pytester) -> None:
+    pytest.importorskip("pytest_cov")
+    pytest.importorskip("xdist")
+    result = run(calc, "--suspect", "-n", "2", "--cov=.", "--suspect-json", "s.json")
+    assert result.ret == 1
+    data = read_json(calc)
+    assert data["suspects"][0]["name"] == "calc.sub"
+    assert (data["counts"]["failed"], data["counts"]["passed"]) == (1, 5)
 
 
 def test_src_layout_and_explicit_source(pytester: pytest.Pytester) -> None:

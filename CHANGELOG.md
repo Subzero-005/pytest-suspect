@@ -14,6 +14,17 @@ All notable changes to this project are documented here. The format follows
   and the `scripts/bugsinpy.py` harness for real bugs.
 - Terminal demo GIF generated from a real run (`scripts/make_demo_gif.py`).
 - Python 3.14 support and CI coverage.
+- Works alongside pytest-cov and `coverage run`: instead of switching itself off, pytest-suspect
+  tags tests on the running measurement and reads its data. Coverage reports,
+  `--cov-fail-under` and the exit code are unchanged. Also works with pytest-cov under xdist.
+- `scripts/mutate.py`: plants one realistic bug at a time in a real project and measures where
+  pytest-suspect ranks it. Results on toolz, python-semver and humanize are in
+  [docs/benchmarks.md](docs/benchmarks.md).
+- The GitHub Action installs pytest-suspect from its own pinned source by default
+  (`install: action`), so it works without a PyPI release; `install: pypi` and `none` are
+  available. CI runs the action against a sample project on every push.
+- Release workflow creates the GitHub release and moves the major tag (`v1`); PyPI publishing
+  is opt-in through the `PUBLISH_TO_PYPI` repository variable.
 
 ### Changed
 - Executable lines are now counted from compiled code objects instead of a full coverage.py

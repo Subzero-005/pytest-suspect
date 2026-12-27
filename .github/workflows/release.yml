@@ -27,8 +27,11 @@ jobs:
           name: dist
           path: dist/
 
+  # PyPI publishing is opt-in: set the repository variable PUBLISH_TO_PYPI to "true"
+  # once the trusted publishers are configured on TestPyPI and PyPI.
   testpypi:
     needs: build
+    if: vars.PUBLISH_TO_PYPI == 'true'
     runs-on: ubuntu-latest
     environment:
       name: testpypi
@@ -46,6 +49,7 @@ jobs:
 
   pypi:
     needs: testpypi
+    if: vars.PUBLISH_TO_PYPI == 'true'
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -60,7 +64,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
-    needs: pypi
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -70,6 +74,15 @@ jobs:
         with:
           name: dist
           path: dist/
-      - env:
+      - name: Create the GitHub release
+        env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --verify-tag
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+      - name: Move the major tag (e.g. v1) that action users pin to
+        run: |
+          major="${GITHUB_REF_NAME%%.*}"
+          git tag -f "$major" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$major"

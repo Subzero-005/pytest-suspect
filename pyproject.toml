@@ -40,6 +40,7 @@ rich = ["rich>=12"]
 dev = [
     "rich>=12",
     "pytest-xdist>=3",
+    "pytest-cov>=4",
     "ruff>=0.6",
     "mypy>=1.10",
     "tomli>=1.1",  # lets mypy check the Python < 3.11 import on any version

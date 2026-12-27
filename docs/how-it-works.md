@@ -16,6 +16,21 @@ every line executed during setup, call and teardown is tagged with that test. Li
 at import time (`def` lines, module constants) carry no test id and are never attributed to a
 test. The context only changes when the next test starts, which keeps overhead low.
 
+**Sharing an existing measurement.** If pytest-cov is active (for example `--cov` in your
+`addopts`) or the run is inside `coverage run`, pytest-suspect does not start a second
+measurement. It switches the test context on the one already running and, at the end of the
+session, reads its data, which pytest-cov has already combined across xdist workers. Coverage
+numbers are unchanged: contexts only add test ids to the data, as `--cov-context=test` does, so
+reports, `--cov-fail-under` and the exit code behave as before. pytest-cov's own
+`<test>|setup/run/teardown` context names are understood too.
+
+coverage.py's `sys.monitoring` core (the default on Python 3.14+) cannot record contexts. When
+pytest-cov is active, pytest-suspect sets `COVERAGE_CORE` to the C tracer (or the Python tracer if
+the C one is unavailable) just before pytest-cov starts, unless you set `COVERAGE_CORE` yourself.
+This changes how lines are traced, not which lines count as covered. A `coverage run` process has
+already started measuring by then, so pytest-suspect tells you to re-run it with
+`COVERAGE_CORE=ctrace` instead of producing a wrong ranking.
+
 On Python 3.12+ coverage.py can use `sys.monitoring`, which does not support dynamic contexts.
 pytest-suspect asks for the C tracer instead, which coverage.py replaces with its Python tracer if
 the C extension is missing.

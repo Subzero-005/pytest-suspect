@@ -37,8 +37,8 @@ steps:
 |---|---|---|
 | `pytest-args` | `""` | Extra pytest arguments. |
 | `top` | `5` | Suspects to report. |
-| `install` | `true` | `pip install pytest-suspect` first. Set `false` if it is in your requirements. |
-| `version` | `""` | Version specifier for the install, e.g. `==1.0.0`. |
+| `install` | `action` | `action` installs the exact version of the action you pinned (e.g. `@v1.0.0`) from its own source, with no PyPI needed; `pypi` installs from PyPI; `none` uses the copy already in your environment. |
+| `version` | `""` | Version specifier used with `install: pypi`, e.g. `==1.0.0`. |
 | `comment` | `true` | Comment on the pull request when tests fail. |
 | `sarif` | `false` | Upload SARIF to code scanning. |
 | `working-directory` | `.` | Where to run pytest. |
@@ -47,6 +47,9 @@ steps:
 ## Outputs
 
 `exit-code` (pytest's exit code) and `markdown-path`.
+
+pytest-cov in your `addopts` is fine: pytest-suspect shares its measurement, so your coverage
+reports and `--cov-fail-under` behave exactly as before.
 
 Pull requests from forks get a read-only token, so the comment step cannot post there. The job
 summary still shows the report.

@@ -28,7 +28,9 @@ from .collect import (
     FileFilter,
     OutcomeTracker,
     RawCoverage,
+    SharedCollector,
     detect_sources,
+    export_data,
     normalize_path,
 )
 from .config import AGGREGATES, LEVELS, Settings, load_file_config, resolve_settings
@@ -152,6 +154,49 @@ _CLI_KEYS = {
 }
 
 
+_CORE_ENV = "COVERAGE_CORE"
+_SET_CORE_KEY = pytest.StashKey[bool]()
+
+
+def _tracer_core() -> str:
+    """A coverage core that records dynamic contexts, preferring the C tracer."""
+    try:
+        from coverage.tracer import CTracer  # noqa: F401
+    except ImportError:
+        return "pytrace"
+    return "ctrace"
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_load_initial_conftests(
+    early_config: pytest.Config, parser: pytest.Parser, args: list[str]
+) -> Generator[None, None, None]:
+    """Before pytest-cov starts measuring, make sure it uses a core that keeps contexts.
+
+    coverage.py's sys.monitoring core (the default on Python 3.14+) cannot record
+    which test ran each line. The core only changes how lines are traced, not
+    which lines count as covered.
+    """
+    namespace = early_config.known_args_namespace
+    if (
+        getattr(namespace, "suspect", False)
+        and getattr(namespace, "cov_source", None)
+        and not getattr(namespace, "no_cov", False)
+        and _CORE_ENV not in os.environ
+    ):
+        os.environ[_CORE_ENV] = _tracer_core()
+        early_config.stash[_SET_CORE_KEY] = True
+    yield
+
+
+def _uses_sysmon(cov: Any) -> bool:
+    try:
+        info = dict(cov.sys_info())
+    except Exception:
+        return False
+    return "monitor" in str(info.get("core", "")).lower()
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config: pytest.Config) -> None:
     if not config.getoption("suspect", False):
@@ -181,7 +226,10 @@ class SuspectPlugin:
         self.settings, more = resolve_settings(cli, file_config)
         self.warnings: list[str] = warnings + more
         self.tracker = OutcomeTracker()
-        self.collector: Optional[CoverageCollector] = None
+        self.collector: Optional[CoverageCollector | SharedCollector] = None
+        #: "pytest-cov" or "coverage" when sharing someone else's measurement
+        self.shared: Optional[str] = None
+        self.file_filter: Optional[FileFilter] = None
         self.sources: list[str] = []
         self.coverage = RawCoverage()
         self.flaky: set[str] = set()
@@ -205,21 +253,45 @@ class SuspectPlugin:
         try:
             paths = detect_sources(self.config.rootpath, self.settings.source)
             self.sources = [normalize_path(str(p)) for p in paths]
-            if self.role == "controller":
-                return
+            self.file_filter = FileFilter(self.rootdir, self.sources, self.settings.exclude)
+            cov_plugin = self._active_pytest_cov()
             import coverage
 
-            if coverage.Coverage.current() is not None:
+            current = coverage.Coverage.current()
+            if current is not None and _uses_sysmon(current):
                 self.disabled = (
-                    "another coverage measurement is active (pytest-cov or coverage run). "
-                    "Run without it to use --suspect."
+                    "the running coverage measurement uses sys.monitoring, which cannot "
+                    "record which test ran each line. Re-run with COVERAGE_CORE=ctrace."
                 )
                 return
-            file_filter = FileFilter(self.rootdir, self.sources, self.settings.exclude)
-            self.collector = CoverageCollector([Path(s) for s in self.sources], file_filter)
+            if cov_plugin is not None:
+                # Share pytest-cov's measurement; it also merges xdist workers.
+                self.shared = "pytest-cov"
+                self.collector = SharedCollector(lambda: self._pytest_cov_data(cov_plugin))
+                return
+            if self.role == "controller":
+                return
+            if current is not None:  # e.g. ``coverage run -m pytest``
+                self.shared = "coverage"
+                self.collector = SharedCollector(current.get_data)
+                return
+            self.collector = CoverageCollector([Path(s) for s in self.sources], self.file_filter)
             self.collector.start()
         except Exception as exc:
             self._fail("starting coverage", exc)
+
+    def _active_pytest_cov(self) -> Any:
+        plugin = self.config.pluginmanager.get_plugin("_cov")
+        if plugin is None or getattr(plugin, "_disabled", False):
+            return None
+        if getattr(getattr(plugin, "options", None), "no_cov", False):
+            return None
+        return plugin
+
+    @staticmethod
+    def _pytest_cov_data(cov_plugin: Any) -> Any:
+        cov = getattr(getattr(cov_plugin, "cov_controller", None), "cov", None)
+        return cov.get_data() if cov is not None else None
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_protocol(
@@ -277,7 +349,9 @@ class SuspectPlugin:
             self.collector.switch("")
 
     def _stop_and_export(self) -> None:
-        if self.collector is None:
+        # A shared measurement is read in pytest_sessionfinish, once its owner has
+        # stopped and combined it.
+        if self.collector is None or isinstance(self.collector, SharedCollector):
             return
         try:
             self.collector.stop()
@@ -285,6 +359,21 @@ class SuspectPlugin:
         except Exception as exc:
             self._fail("reading coverage data", exc)
         self.collector = None
+
+    def _export_shared(self) -> None:
+        collector = self.collector
+        if not isinstance(collector, SharedCollector):
+            return
+        self.collector = None
+        if self.role == "worker" and self.shared == "pytest-cov":
+            return  # pytest-cov ships worker data to the controller itself
+        try:
+            data = collector.data()
+            if data is not None and self.file_filter is not None:
+                base = str(self.config.invocation_params.dir)
+                self.coverage.merge(export_data(data, self.file_filter, base))
+        except Exception as exc:
+            self._fail("reading the shared coverage data", exc)
 
     @pytest.hookimpl(optionalhook=True)
     def pytest_testnodedown(self, node: Any, error: Any) -> None:
@@ -302,6 +391,7 @@ class SuspectPlugin:
 
     def pytest_sessionfinish(self, session: pytest.Session, exitstatus: int) -> None:
         self._stop_and_export()
+        self._export_shared()
         if self.role == "worker":
             payload: dict[str, Any] = {"flaky": sorted(self.flaky), "error": self.error}
             try:
@@ -335,6 +425,8 @@ class SuspectPlugin:
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_unconfigure(self, config: pytest.Config) -> None:
+        if config.stash.get(_SET_CORE_KEY, False):
+            os.environ.pop(_CORE_ENV, None)
         if self.collector is not None:
             with contextlib.suppress(Exception):
                 self.collector.stop()

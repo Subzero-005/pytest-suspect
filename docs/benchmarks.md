@@ -1,5 +1,51 @@
 # Benchmarks
 
+## Real projects: planted bugs
+
+`scripts/mutate.py` takes a real project with a passing test suite and, one at a time, applies a
+single realistic change inside a function, rewriting only that expression:
+
+| kind | example |
+|---|---|
+| compare | `<` → `<=`, `==` → `!=`, `is` → `is not`, `in` → `not in` |
+| constant | `1` → `2` (small integers) |
+| negate-if | `if x:` → `if (not x):` |
+| binop | `+` → `-`, `*` → `//`, `%` → `//` |
+| boolop | `and` → `or` |
+| drop-not | `not x` → `x` |
+
+It runs the suite with `--suspect`, and when at least one test fails, records the rank of the
+mutated function under each formula, then restores the file. Mutants no test catches are skipped.
+
+Results with seed 1, 30 detected mutants per project (Python 3.12, macOS):
+
+| project (commit) | tests | ochiai top-1 / top-3 / top-5 | dstar top-1 / top-3 / top-5 | tarantula top-1 / top-3 / top-5 |
+|---|---:|---|---|---|
+| toolz (`451af60`) | 192 | 57% / 90% / 93% | 57% / 90% / 93% | 53% / 83% / 90% |
+| python-semver (`94c99be`) | 804 | 87% / 100% / 100% | 90% / 100% / 100% | 67% / 93% / 97% |
+| humanize (`5455ef8`) | 764 | 87% / 100% / 100% | 90% / 100% / 100% | 70% / 100% / 100% |
+| **all 90** | | **77% / 97% / 98%** | **79% / 97% / 98%** | **63% / 92% / 96%** |
+
+Notes:
+
+- The two toolz mutants that were never ranked are in `toolz/_signatures.py` helpers that only
+  run while the module is imported (a signature registry is built at import time). No test
+  executes those lines, so no spectrum method can attribute them.
+- toolz has more ties at the top: many failures there are caught by a single test, and with one
+  failing test every function only that test runs scores the same.
+- python-semver runs pytest-cov through its `addopts` (`--cov=semver`). It was benchmarked with
+  that configuration unchanged, using the shared-measurement mode.
+- Planted bugs are usually easier than bugs found in the wild, so treat these numbers as an
+  upper-end estimate. The BugsInPy harness below measures real historical bugs.
+
+Reproduce:
+
+```bash
+git clone https://github.com/pytoolz/toolz && cd toolz
+python -m venv .venv && .venv/bin/pip install -e . pytest /path/to/pytest-suspect
+python /path/to/pytest-suspect/scripts/mutate.py . --python .venv/bin/python --mutants 30
+```
+
 ## Sample projects (run in CI)
 
 `python scripts/accuracy.py` runs each project in `tests/fixtures/projects` (one planted bug each)
