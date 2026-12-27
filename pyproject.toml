@@ -42,6 +42,7 @@ dev = [
     "pytest-xdist>=3",
     "ruff>=0.6",
     "mypy>=1.10",
+    "tomli>=1.1",  # lets mypy check the Python < 3.11 import on any version
 ]
 
 [project.entry-points.pytest11]

@@ -13,7 +13,12 @@ NAMES = sorted(p.name for p in PROJECTS.iterdir() if (p / "EXPECTED").is_file())
 
 
 @pytest.mark.parametrize("name", NAMES)
-def test_planted_bug_in_top_3(pytester: pytest.Pytester, name: str) -> None:
+def test_planted_bug_in_top_3(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    # pytester decodes the child's output as UTF-8; on Windows the child would
+    # otherwise write pytest.approx's "±" in the ANSI code page.
+    monkeypatch.setenv("PYTHONUTF8", "1")
     source = PROJECTS / name
     shutil.copytree(source, pytester.path, dirs_exist_ok=True)
     expected = (source / "EXPECTED").read_text().strip()
